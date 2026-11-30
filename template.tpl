@@ -30,7 +30,7 @@ ___TEMPLATE_PARAMETERS___
   {
     "type": "LABEL",
     "name": "consentModeInfo",
-    "displayName": "Fire this tag on two triggers: <strong>Consent Initialization - All Pages</strong> and a Custom Event named <strong>privy_consent_update</strong>. Every Google consent type starts denied (security_storage is always granted) and is updated from the visitor's stored choice once they have made one. Basic or advanced Consent Mode is decided by how your Google tags are set up in this container."
+    "displayName": "Fire this tag on two triggers: <strong>Consent Initialization - All Pages</strong> and a Custom Event named <strong>privy_consent_update</strong>. Every Google consent type starts denied unless a Region defaults row grants it (security_storage is always granted) and is updated from the visitor's stored choice once they have made one. Basic or advanced Consent Mode is decided by how your Google tags are set up in this container."
   },
   {
     "type": "GROUP",
