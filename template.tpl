@@ -458,9 +458,14 @@ function readStoredConsent() {
   return fromCookie || parseConsent(localStorage.getItem(CONSENT_NAME));
 }
 
+// A visitor the banner asks again keeps update:false with their earlier choices, which the banner still enforces.
+function hasAnswered(consent) {
+  return consent.update === true || CATEGORIES.some((category) => consent[category] === true);
+}
+
 function applyStoredConsent(dataLayerPush) {
   const consent = readStoredConsent();
-  if (!consent || consent.update !== true) {
+  if (!consent || !hasAnswered(consent)) {
     log('Privy CMP: visitor has not chosen yet, defaults stay in place');
     return;
   }
@@ -1098,13 +1103,30 @@ scenarios:
     assertThat(updates()).isEqualTo([]);
     assertThat(pushes()).isEqualTo([]);
     assertApi('gtmOnSuccess').wasCalled();
-- name: AC-7 stored choice without update flag is treated as unanswered
+- name: AC-7 stored choice without update flag and nothing granted is treated as unanswered
   code: |-
     on(INIT);
-    stored(consentCookie({NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true}), null);
+    stored(consentCookie({NECESSARY: true, FUNCTIONAL: false, ANALYTICS: false, MARKETING: false}), null);
     runCode({});
     assertThat(updates()).isEqualTo([]);
     assertThat(pushes()).isEqualTo([]);
+- name: R-17 visitor asked again keeps their earlier choice on consent init
+  code: |-
+    on(INIT);
+    stored(consentCookie({NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: false}), null);
+    runCode({});
+    assertThat(updates().length).isEqualTo(1);
+    assertThat(updates()[0].analytics_storage).isEqualTo('granted');
+    assertThat(updates()[0].ad_storage).isEqualTo('denied');
+    assertThat(pushes().length).isEqualTo(1);
+- name: R-17 visitor asked again keeps their earlier choice on the update event
+  code: |-
+    on(UPDATE);
+    stored(consentCookie({NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true}), null);
+    runCode({});
+    assertThat(defaults()).isEqualTo([]);
+    assertThat(updates().length).isEqualTo(1);
+    assertThat(updates()[0].ad_storage).isEqualTo('granted');
 - name: R-18 update event for an unanswered visitor does nothing
   code: |-
     on(UPDATE);
