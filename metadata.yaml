@@ -3,10 +3,13 @@ documentation: "https://www.privyone.com/cookie-manager-implementation"
 versions:
 
   # Latest version
+  - sha: a8fb0000148b445f58318a5640bc882b78673378
+    changeNotes: "Consent Mode v2. Add a second trigger, Custom Event privy_consent_update, next to Consent Initialization - All Pages. New optional fields: region defaults (last row wins), wait_for_update, ads_data_redaction and url_passthrough. Consent starts denied unless a region row grants it, and the stored choice is applied once the visitor has answered. privy_consent_applied is pushed once per choice per page, not before the visitor answers. New permissions: read data layer (event key only), write data layer, template storage and local storage reads; logging is debug only."
+
+  # Older versions
   - sha: abb399b41c16508082a29dac1e23fa0bd838eb67
     changeNotes: added default consent settings
 
-  # Older versions
   - sha: afb2a02089ed26b5e78fbdc4a72586efa38c4820
     changeNotes: without reload gtm integration
 
