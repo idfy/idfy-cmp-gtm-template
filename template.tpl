@@ -472,14 +472,15 @@ function applyStoredConsent(dataLayerPush) {
     return;
   }
   const state = consentState((signal) => consent[categoryFor(signal)] === true);
+  // Always re-sent: restores the visitor's choice if something else changed consent on the page.
+  updateConsentState(state);
   // Keyed on Privy categories: a re-ask dedupes, any category change is pushed.
   const stateKey = JSON.stringify(CATEGORIES.map((category) => consent[category] === true));
   if (templateStorage.getItem(APPLIED_KEY) === stateKey) {
-    log('Privy CMP: this choice is already applied on this page');
+    log('Privy CMP: this choice is already applied on this page, applied event not pushed again');
     return;
   }
   templateStorage.setItem(APPLIED_KEY, stateKey);
-  updateConsentState(state);
   dataLayerPush({event: APPLIED_EVENT, consent_state: consent});
 }
 
@@ -1164,15 +1165,16 @@ scenarios:
       ['update', merge(ALL_DENIED, {analytics_storage: 'granted'})],
       ['push', {event: 'privy_consent_applied', consent_state: consent}]
     ]);
-- name: R-18 same choice on the page is applied once (visitor asked again)
+- name: R-18 same choice on the page re-sends the update but pushes the applied event once
   code: |-
     const consent = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: false};
+    const state = merge(ALL_DENIED, {analytics_storage: 'granted'});
     stored(consentCookie(consent), null);
     on(INIT);
     runCode({});
     on(UPDATE);
     runCode({});
-    assertThat(updates().length).isEqualTo(1);
+    assertThat(updates()).isEqualTo([state, state]);
     assertThat(pushes()).isEqualTo([{event: 'privy_consent_applied', consent_state: consent}]);
 - name: R-18 a changed choice on the same page is applied again
   code: |-
@@ -1198,8 +1200,40 @@ scenarios:
     stored(consentCookie(merge(answered, {update: false})), null);
     on(UPDATE);
     runCode({});
-    assertThat(updates().length).isEqualTo(1);
+    assertThat(updates().length).isEqualTo(2);
     assertThat(pushes().length).isEqualTo(1);
+- name: R-18 the update goes before the applied event, and a repeat sends only the update
+  code: |-
+    const consent = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: true};
+    const state = merge(ALL_DENIED, {analytics_storage: 'granted'});
+    stored(consentCookie(consent), null);
+    on(UPDATE);
+    runCode({});
+    runCode({});
+    runCode({});
+    assertThat(calls).isEqualTo([
+      ['update', state],
+      ['push', {event: 'privy_consent_applied', consent_state: consent}],
+      ['update', state],
+      ['update', state]
+    ]);
+- name: R-18 accept, reject, accept on one page pushes each change
+  code: |-
+    const accepted = {NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true, update: true};
+    const rejected = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: false, MARKETING: false, update: true};
+    on(UPDATE);
+    stored(consentCookie(accepted), null);
+    runCode({});
+    stored(consentCookie(rejected), null);
+    runCode({});
+    stored(consentCookie(accepted), null);
+    runCode({});
+    assertThat(updates()).isEqualTo([ALL_GRANTED, ALL_DENIED, ALL_GRANTED]);
+    assertThat(pushes()).isEqualTo([
+      {event: 'privy_consent_applied', consent_state: accepted},
+      {event: 'privy_consent_applied', consent_state: rejected},
+      {event: 'privy_consent_applied', consent_state: accepted}
+    ]);
 - name: R-18 a category change with no Google change still pushes the applied event
   code: |-
     const map = {mapFunctionalityStorage: 'ANALYTICS', mapPersonalizationStorage: 'MARKETING'};

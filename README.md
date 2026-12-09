@@ -25,7 +25,7 @@ A visitor has answered when the stored choice has `update: true`, or grants any 
 
 On `privy_consent_update`, it reads the stored choice and, if the visitor has answered, sends an update and pushes `privy_consent_applied`. It does not set defaults again.
 
-Each choice is applied once per page load: if the stored choice accepts the same Privy categories as the one already applied on this page, no update or `privy_consent_applied` is sent. Tags on `privy_consent_applied` fire again only when the visitor's choice changes. Saving the same choice again sends nothing, so after a re-ask the page's `consent_state.update` can stay `false` even once the visitor confirms.
+The consent update is sent on every run, so the visitor's choice is restored if something else on the page changed it. `privy_consent_applied` is pushed once per choice per page load: if the stored choice accepts the same Privy categories as the one already pushed on this page, the event is not pushed again. Tags on `privy_consent_applied` fire again only when the visitor's choice changes. Saving the same choice again pushes nothing, so after a re-ask the page's `consent_state.update` can stay `false` even once the visitor confirms.
 
 ## Fields
 
