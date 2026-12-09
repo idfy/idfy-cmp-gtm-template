@@ -362,8 +362,10 @@ const getType = require('getType');
 const makeString = require('makeString');
 const makeNumber = require('makeNumber');
 const JSON = require('JSON');
+const templateStorage = require('templateStorage');
 
 const CONSENT_NAME = 'privyConsent';
+const APPLIED_KEY = 'appliedConsentState';
 const UPDATE_EVENT = 'privy_consent_update';
 const APPLIED_EVENT = 'privy_consent_applied';
 const DEVELOPER_ID_KEY = 'developer_id.dMmRhY2';
@@ -469,7 +471,15 @@ function applyStoredConsent(dataLayerPush) {
     log('Privy CMP: visitor has not chosen yet, defaults stay in place');
     return;
   }
-  updateConsentState(consentState((signal) => consent[categoryFor(signal)] === true));
+  const state = consentState((signal) => consent[categoryFor(signal)] === true);
+  const stateKey = JSON.stringify(state);
+  // The banner re-sends privy_consent_update when it asks again; apply each choice once per page.
+  if (templateStorage.getItem(APPLIED_KEY) === stateKey) {
+    log('Privy CMP: this choice is already applied on this page');
+    return;
+  }
+  templateStorage.setItem(APPLIED_KEY, stateKey);
+  updateConsentState(state);
   dataLayerPush({event: APPLIED_EVENT, consent_state: consent});
 }
 
@@ -975,6 +985,16 @@ ___WEB_PERMISSIONS___
       "isEditedByUser": true
     },
     "isRequired": true
+  },
+  {
+    "instance": {
+      "key": {
+        "publicId": "access_template_storage",
+        "versionId": "1"
+      },
+      "param": []
+    },
+    "isRequired": true
   }
 ]
 
@@ -1144,6 +1164,31 @@ scenarios:
       ['update', merge(ALL_DENIED, {analytics_storage: 'granted'})],
       ['push', {event: 'privy_consent_applied', consent_state: consent}]
     ]);
+- name: R-18 same choice on the page is applied once (visitor asked again)
+  code: |-
+    const consent = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: false};
+    stored(consentCookie(consent), null);
+    on(INIT);
+    runCode({});
+    on(UPDATE);
+    runCode({});
+    assertThat(updates().length).isEqualTo(1);
+    assertThat(pushes()).isEqualTo([{event: 'privy_consent_applied', consent_state: consent}]);
+- name: R-18 a changed choice on the same page is applied again
+  code: |-
+    const before = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: false};
+    const after = {NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true, update: true};
+    stored(consentCookie(before), null);
+    on(INIT);
+    runCode({});
+    stored(consentCookie(after), null);
+    on(UPDATE);
+    runCode({});
+    assertThat(updates()).isEqualTo([merge(ALL_DENIED, {analytics_storage: 'granted'}), ALL_GRANTED]);
+    assertThat(pushes()).isEqualTo([
+      {event: 'privy_consent_applied', consent_state: before},
+      {event: 'privy_consent_applied', consent_state: after}
+    ]);
 - name: R-18 update event with nothing stored does nothing
   code: |-
     on(UPDATE);
@@ -1186,6 +1231,11 @@ setup: |-
   mock('setDefaultConsentState', (state) => { calls.push(['default', state]); });
   mock('updateConsentState', (state) => { calls.push(['update', state]); });
   mock('createQueue', () => (event) => { calls.push(['push', event]); });
+  const pageStore = {};
+  mockObject('templateStorage', {
+    getItem: (key) => pageStore[key],
+    setItem: (key, value) => { pageStore[key] = value; }
+  });
 
   function merge(base, extra) {
     const out = {};
