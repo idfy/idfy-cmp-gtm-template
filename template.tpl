@@ -472,8 +472,8 @@ function applyStoredConsent(dataLayerPush) {
     return;
   }
   const state = consentState((signal) => consent[categoryFor(signal)] === true);
-  const stateKey = JSON.stringify(state);
-  // The banner re-sends privy_consent_update when it asks again; apply each choice once per page.
+  // Keyed on Privy categories: a re-ask dedupes, any category change is pushed.
+  const stateKey = JSON.stringify(CATEGORIES.map((category) => consent[category] === true));
   if (templateStorage.getItem(APPLIED_KEY) === stateKey) {
     log('Privy CMP: this choice is already applied on this page');
     return;
@@ -1185,6 +1185,32 @@ scenarios:
     on(UPDATE);
     runCode({});
     assertThat(updates()).isEqualTo([merge(ALL_DENIED, {analytics_storage: 'granted'}), ALL_GRANTED]);
+    assertThat(pushes()).isEqualTo([
+      {event: 'privy_consent_applied', consent_state: before},
+      {event: 'privy_consent_applied', consent_state: after}
+    ]);
+- name: R-18 re-ask load applies the stored choice once (update flips to false)
+  code: |-
+    const answered = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: true};
+    stored(consentCookie(answered), null);
+    on(INIT);
+    runCode({});
+    stored(consentCookie(merge(answered, {update: false})), null);
+    on(UPDATE);
+    runCode({});
+    assertThat(updates().length).isEqualTo(1);
+    assertThat(pushes().length).isEqualTo(1);
+- name: R-18 a category change with no Google change still pushes the applied event
+  code: |-
+    const map = {mapFunctionalityStorage: 'ANALYTICS', mapPersonalizationStorage: 'MARKETING'};
+    const before = {NECESSARY: true, FUNCTIONAL: false, ANALYTICS: true, MARKETING: false, update: true};
+    const after = merge(before, {FUNCTIONAL: true});
+    stored(consentCookie(before), null);
+    on(INIT);
+    runCode(map);
+    stored(consentCookie(after), null);
+    on(UPDATE);
+    runCode(map);
     assertThat(pushes()).isEqualTo([
       {event: 'privy_consent_applied', consent_state: before},
       {event: 'privy_consent_applied', consent_state: after}
