@@ -19,7 +19,7 @@ On Consent Initialization:
 - sets a global default: every consent type denied except `security_storage`
 - sets one default per **Region defaults** row
 - adds `wait_for_update` to every default when **Wait for update** is set
-- reads the stored choice (the `privyConsent` cookie, then `localStorage`). If the visitor has answered, sends an update and pushes `privy_consent_applied`.
+- reads the stored choice (the `privyConsent` cookie, then `localStorage`). A choice past the banner's `privyConsentExpiresAt` stamp counts as unanswered. If the visitor has answered, sends an update and pushes `privy_consent_applied`.
 
 A visitor has answered when the stored choice has `update: true`, or grants any category. A visitor the banner asks again keeps their earlier choice until they answer. A visitor who hasn't answered gets no update, so the defaults stand.
 
