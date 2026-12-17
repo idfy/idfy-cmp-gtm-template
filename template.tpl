@@ -363,8 +363,10 @@ const makeString = require('makeString');
 const makeNumber = require('makeNumber');
 const JSON = require('JSON');
 const templateStorage = require('templateStorage');
+const getTimestampMillis = require('getTimestampMillis');
 
 const CONSENT_NAME = 'privyConsent';
+const EXPIRY_NAME = 'privyConsentExpiresAt';
 const APPLIED_KEY = 'appliedConsentState';
 const UPDATE_EVENT = 'privy_consent_update';
 const APPLIED_EVENT = 'privy_consent_applied';
@@ -453,8 +455,18 @@ function parseConsent(raw) {
   return getType(consent) === 'object' ? consent : undefined;
 }
 
+// The banner stamps every save and drops consent past the stamp; a missing or bad stamp never expires it.
+function consentExpired() {
+  const stamp = makeNumber(localStorage.getItem(EXPIRY_NAME));
+  return stamp > 0 && stamp <= getTimestampMillis();
+}
+
 // The banner mirrors the cookie to localStorage and falls back to it the same way.
 function readStoredConsent() {
+  if (consentExpired()) {
+    log('Privy CMP: stored consent has expired, defaults stay in place');
+    return undefined;
+  }
   const cookies = getCookieValues(CONSENT_NAME);
   const fromCookie = cookies && cookies.length ? parseConsent(cookies[0]) : undefined;
   return fromCookie || parseConsent(localStorage.getItem(CONSENT_NAME));
@@ -909,6 +921,37 @@ ___WEB_PERMISSIONS___
                     "boolean": false
                   }
                 ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "privyConsentExpiresAt"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  }
+                ]
               }
             ]
           }
@@ -1107,6 +1150,40 @@ scenarios:
     stored('{not json', consentCookie({NECESSARY: true, FUNCTIONAL: false, ANALYTICS: false, MARKETING: true, update: true}));
     runCode({});
     assertThat(updates()).isEqualTo([merge(ALL_DENIED, {ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted'})]);
+- name: PRI-4186 consent past its expiry stamp keeps the defaults
+  code: |-
+    const consent = {NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true, update: true};
+    on(INIT);
+    stored(consentCookie(consent), consentCookie(consent), '' + (NOW - 1));
+    runCode({});
+    assertThat(defaults()).isEqualTo([ALL_DENIED]);
+    assertThat(updates()).isEqualTo([]);
+    assertThat(pushes()).isEqualTo([]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: PRI-4186 expired localStorage copy without a cookie keeps the defaults
+  code: |-
+    on(INIT);
+    stored(undefined, consentCookie({NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true, update: true}), '' + NOW);
+    runCode({});
+    assertThat(updates()).isEqualTo([]);
+    assertThat(pushes()).isEqualTo([]);
+- name: PRI-4186 consent before its expiry stamp is applied as before
+  code: |-
+    const consent = {NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true, update: true};
+    on(INIT);
+    stored(undefined, consentCookie(consent), '' + (NOW + 1000));
+    runCode({});
+    assertThat(updates()).isEqualTo([ALL_GRANTED]);
+    assertThat(pushes()).isEqualTo([{event: 'privy_consent_applied', consent_state: consent}]);
+- name: PRI-4186 a missing or malformed stamp does not expire consent
+  code: |-
+    const consent = {NECESSARY: true, FUNCTIONAL: true, ANALYTICS: true, MARKETING: true, update: true};
+    ['garbage', '', '0', '-5'].forEach((stamp) => {
+      on(INIT);
+      stored(consentCookie(consent), null, stamp);
+      runCode({});
+    });
+    assertThat(updates()).isEqualTo([ALL_GRANTED, ALL_GRANTED, ALL_GRANTED, ALL_GRANTED]);
 - name: AC-8 nothing readable sends no update
   code: |-
     on(INIT);
@@ -1312,9 +1389,15 @@ setup: |-
   function on(event) {
     mock('copyFromDataLayer', (key) => key === 'event' ? event : undefined);
   }
-  function stored(cookieValue, localValue) {
+  const NOW = 1797200000000;
+  mock('getTimestampMillis', () => NOW);
+  function stored(cookieValue, localValue, expiresAt) {
     mock('getCookieValues', (name) => name === 'privyConsent' && cookieValue !== undefined ? [cookieValue] : []);
-    mockObject('localStorage', {getItem: (key) => key === 'privyConsent' ? localValue : null});
+    mockObject('localStorage', {getItem: (key) => {
+      if (key === 'privyConsent') return localValue;
+      if (key === 'privyConsentExpiresAt') return expiresAt === undefined ? null : expiresAt;
+      return null;
+    }});
   }
   function consentCookie(consent) { return JSON.stringify(consent); }
   function row(region, ad, adUser, adPers, analytics, functionality, personalization) {
@@ -1326,4 +1409,4 @@ ___NOTES___
 
 Created on 27/08/2024, 11:47:57
 
-Last modified on 17/11/2026
+Last modified on 14/12/2026
